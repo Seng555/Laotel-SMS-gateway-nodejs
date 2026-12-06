@@ -1,17 +1,21 @@
 {
-  "name": "ltc_test_nodejs",
+  "name": "laotel-sms-gateway",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "description": "SOAP client and CLI for the Lao Telecom SMS, top-up and package services.",
   "type": "module",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "engines": {
+    "node": ">=20.11"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "bin": {
+    "ltc": "./src/cli.js"
+  },
+  "scripts": {
+    "start": "node src/cli.js help",
+    "test": "node --test"
+  },
   "dependencies": {
-    "soap": "^1.0.0",
-    "strong-soap": "^3.5.1"
+    "dotenv": "^16.4.5",
+    "soap": "^1.1.10"
   }
 }
