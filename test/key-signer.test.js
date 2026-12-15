@@ -28,9 +28,25 @@ test('signs the payload with the jar and resolves the parsed key', async () => {
   assert.deepEqual(calls[0].args, ['-jar', './smsjar/encrypt.jar', 'U1TEST12342057779422', 'secret']);
 });
 
-test('a failing jar becomes a KeyError with the tool output', async () => {
-  const runProgram = (bin, args, options, callback) => callback(new Error('exit 1'), '', 'java: not found');
+test('a missing runtime gives an actionable error', async () => {
+  const runProgram = (bin, args, options, callback) => callback(Object.assign(new Error('java'), { code: 'ENOENT' }), '', 'java: not found');
   const sign = createKeySigner({ javaBin: 'java', jarPath: 'x.jar', privateKey: 'secret', runProgram });
 
-  await assert.rejects(() => sign('payload'), /signing failed: java: not found/);
+  await assert.rejects(() => sign('payload'), /java executable not found/i);
+});
+
+test('the command line and stderr cannot leak signing inputs on failure', async () => {
+  for (const stderr of ['', 'failed to sign sensitive-input']) {
+    const sign = createKeySigner({
+      javaBin: 'java', jarPath: 'example.jar', privateKey: 'dummy-key',
+      runProgram(bin, args, options, done) {
+        done(new Error(bin + ' ' + args.join(' ')), '', stderr);
+      },
+    });
+    await assert.rejects(sign('sensitive-input'), (error) => {
+      assert.ok(error instanceof KeyError);
+      assert.doesNotMatch(error.message, /sensitive-input|dummy-key/);
+      return true;
+    });
+  }
 });

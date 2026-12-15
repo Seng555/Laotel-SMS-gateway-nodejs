@@ -13,8 +13,7 @@ export function createLtcClient({ wsdlUrl, timeoutMs, createClient = createClien
 
   function getClient() {
     clientPromise ??= createClient(wsdlUrl, {
-      timeout: timeoutMs,
-      connection_timeout: timeoutMs,
+      wsdl_options: { timeout: timeoutMs },
     }).catch((error) => {
       clientPromise = null;
       throw new SoapError(`cannot load ${wsdlUrl}: ${error.message}`, error);
@@ -25,12 +24,14 @@ export function createLtcClient({ wsdlUrl, timeoutMs, createClient = createClien
   return {
     async call(operation, args) {
       const client = await getClient();
-      if (typeof client[operation] !== 'function') {
+      // node-soap exposes both a callback method and its Promise counterpart.
+      const method = operation.endsWith('Async') ? operation : operation + 'Async';
+      if (typeof client[method] !== 'function') {
         throw new SoapError(`the WSDL does not expose ${operation}`);
       }
 
       try {
-        const [result] = await client[operation](args);
+        const [result] = await client[method](args, { timeout: timeoutMs });
         return result;
       } catch (error) {
         throw new SoapError(`${operation} failed: ${error.message}`, error);

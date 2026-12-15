@@ -67,7 +67,7 @@ test('cancelTransaction sends the requested transaction id and type', async () =
   assert.equal(calls[0].args.msg.type, 'TOPUP');
 });
 
-test('checkTransaction asks about the given id while signing a fresh header', async () => {
+test('checkTransaction asks about the given id', async () => {
   const { ops, calls } = build();
 
   await ops.checkTransaction({ transId: 'TEST8888' });
@@ -97,8 +97,26 @@ test('bad phone numbers and long messages are rejected before any call', async (
 
 test('transaction ids stay unique inside a process', () => {
   const nextTransId = createTransIdFactory('TEST');
-  const ids = new Set(Array.from({ length: 500 }, () => nextTransId()));
+  const ids = new Set(Array.from({ length: 9000 }, () => nextTransId()));
 
-  assert.equal(ids.size, 500);
+  assert.equal(ids.size, 9000);
+  assert.throws(nextTransId, /transaction id/);
   for (const id of ids) assert.match(id, /^TEST\d{4}$/);
+});
+
+for (const operation of ['checkTransaction', 'cancelTransaction']) {
+  test(operation + ' signs and reports the transaction ID sent in the header', async () => {
+    const { ops, calls, signed } = build();
+    const response = await ops[operation]({ transId: 'TEST9876', type: 'TOPUP' });
+    const sent = calls[0].args.msg.header.trans_id;
+    assert.equal(sent, 'TEST9876');
+    assert.deepEqual(signed, [config.userId + sent]);
+    assert.equal(response.transId, sent);
+  });
+}
+
+test('charging rejects amounts outside the safe integer range', async () => {
+  const { ops, calls } = build();
+  await assert.rejects(ops.topup({ msisdn: '2000000000', amount: 2 ** 53 }), ValidationError);
+  assert.deepEqual(calls, []);
 });

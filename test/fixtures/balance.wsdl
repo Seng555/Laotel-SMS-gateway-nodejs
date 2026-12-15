@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:tns="urn:test:ltc"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  targetNamespace="urn:test:ltc">
+  <types>
+    <xsd:schema targetNamespace="urn:test:ltc">
+      <xsd:element name="checkBalance">
+        <xsd:complexType><xsd:sequence>
+          <xsd:element name="msg" type="xsd:anyType"/>
+        </xsd:sequence></xsd:complexType>
+      </xsd:element>
+      <xsd:element name="checkBalanceResponse">
+        <xsd:complexType><xsd:sequence>
+          <xsd:element name="balance" type="xsd:int"/>
+        </xsd:sequence></xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </types>
+  <message name="request"><part name="parameters" element="tns:checkBalance"/></message>
+  <message name="response"><part name="parameters" element="tns:checkBalanceResponse"/></message>
+  <portType name="BalancePort">
+    <operation name="checkBalance">
+      <input message="tns:request"/><output message="tns:response"/>
+    </operation>
+  </portType>
+  <binding name="BalanceBinding" type="tns:BalancePort">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="checkBalance">
+      <soap:operation soapAction="checkBalance"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+  <service name="Balance">
+    <port name="TestPort" binding="tns:BalanceBinding">
+      <soap:address location="http://127.0.0.1:PORT/balance"/>
+    </port>
+  </service>
+</definitions>

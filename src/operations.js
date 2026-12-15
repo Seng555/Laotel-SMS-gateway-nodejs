@@ -10,7 +10,7 @@ function assertMsisdn(msisdn) {
 }
 
 function assertAmount(amount) {
-  if (!Number.isInteger(amount) || amount <= 0) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new ValidationError('amount must be a positive integer in the smallest currency unit');
   }
 }
@@ -25,24 +25,21 @@ function assertText(value, field, maxLength = 160) {
 }
 
 export function createTransIdFactory(prefix = 'TEST') {
-  const used = new Set();
-
+  // Draw without replacement so even the last available ID is reachable.
+  const available = Array.from({ length: 9000 }, (_, index) => 1000 + index);
   return function nextTransId() {
-    for (let attempt = 0; attempt < 100; attempt++) {
-      const id = `${prefix}${randomInt(1000, 10000)}`;
-      if (!used.has(id)) {
-        used.add(id);
-        return id;
-      }
-    }
-    throw new Error('could not allocate a unique transaction id');
+    if (!available.length) throw new Error('transaction id range exhausted');
+    const index = randomInt(available.length);
+    const suffix = available[index];
+    available[index] = available.at(-1);
+    available.pop();
+    return prefix + suffix;
   };
 }
 
 export function createOperations({ client, signer, config, nextTransId = createTransIdFactory(config.transIdPrefix) }) {
-  async function header(msisdn = null) {
-    const transId = nextTransId();
-    const key = await signer(`${config.userId}${transId}${msisdn ?? ''}`);
+  async function header(msisdn = '', transId = nextTransId()) {
+    const key = await signer(`${config.userId}${transId}${msisdn}`);
 
     return {
       transId,
@@ -122,21 +119,21 @@ export function createOperations({ client, signer, config, nextTransId = createT
 
     async checkTransaction({ transId }) {
       assertText(transId, 'transId', 40);
-      const { transId: signedId, header: auth } = await header();
+      const { header: auth } = await header('', transId);
       return {
-        transId: signedId,
-        result: await client.call('checkTransaction', { msg: { header: { ...auth, trans_id: transId } } }),
+        transId,
+        result: await client.call('checkTransaction', { msg: { header: auth } }),
       };
     },
 
     async cancelTransaction({ transId, type }) {
       assertText(transId, 'transId', 40);
       assertText(type, 'type', 60);
-      const { transId: signedId, header: auth } = await header();
+      const { header: auth } = await header('', transId);
       return {
-        transId: signedId,
+        transId,
         result: await client.call('cancelTransaction', {
-          msg: { header: { ...auth, trans_id: transId }, trans_id: transId, type },
+          msg: { header: auth, trans_id: transId, type },
         }),
       };
     },

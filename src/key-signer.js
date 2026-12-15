@@ -25,9 +25,11 @@ export function createKeySigner({ javaBin, jarPath, privateKey, runProgram = exe
 
   return function sign(payload) {
     return new Promise((resolve, reject) => {
-      runProgram(javaBin, ['-jar', jarPath, payload, privateKey], { timeout: 20_000 }, (error, stdout, stderr) => {
+      runProgram(javaBin, ['-jar', jarPath, payload, privateKey], { timeout: 20_000 }, (error, stdout) => {
         if (error) {
-          const detail = String(stderr || error.message).trim();
+          // execFile errors can include the whole command, including the private key.
+          const detail = error.code === 'ENOENT' ? 'Java executable not found'
+            : error.killed ? 'signing timed out' : 'signing tool exited unsuccessfully';
           reject(new KeyError(`signing failed: ${detail}`));
           return;
         }

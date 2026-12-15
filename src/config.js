@@ -3,11 +3,9 @@ import { config as loadDotenv } from 'dotenv';
 
 loadDotenv();
 
-const REQUIRED = ['LTC_USER_ID', 'LTC_PRIVATE_KEY', 'LTC_SMS_HEADER'];
+const REQUIRED = ['LTC_USER_ID', 'LTC_PRIVATE_KEY', 'LTC_SMS_HEADER', 'LTC_WSDL'];
 
 const DEFAULTS = {
-  LTC_WSDL:
-    'http://ltcservice.laotel.com:7720/Services.asmx?WSDL',
   LTC_JAVA_BIN: 'java',
   LTC_JAR_PATH: './smsjar/encrypt.jar',
   LTC_TIMEOUT_MS: '20000',

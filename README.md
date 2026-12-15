@@ -1,111 +1,69 @@
 # Lao Telecom SMS gateway
 
-A SOAP client and CLI for the Lao Telecom services I had to wire into an internal tool:
-send an SMS, check a SIM wallet, top up a number, buy a package, and look up or cancel a
-transaction.
+A Node.js SOAP client and CLI for SMS, balance checks, top-ups, packages
+and transaction lookups.
 
-The original code was eight near-identical scripts. Each one built its own transaction id,
-signed it, opened a SOAP client and printed the raw response. Nothing validated input,
-nothing surfaced a failure, and `cancelTransac.mjs` referenced a variable that did not
-exist, so that one never ran at all. This is the same integration with the duplication
-removed and the failure paths actually handled.
+## Run the tests
 
-## How the authentication works
-
-LTC does not take a static API key. For every request you build a string:
-
-```
-userId + transId + msisdn
+```sh
+npm ci
+npm test
 ```
 
-and sign it with the `encrypt.jar` tool they provide:
+The [balance test](test/balance.test.js) serves a small WSDL on loopback,
+calls the real SOAP library and checks the request and decoded response.
+This catches integration mistakes that a mock can miss. For example,
+`checkBalance` takes a callback while `checkBalanceAsync` returns a promise.
+No JVM, carrier connection or credentials are needed for the tests.
 
-```bash
-java -jar ./smsjar/encrypt.jar "<userId><transId><msisdn>" "<privateKey>"
-```
+## Signing a request
 
-The jar prints `key:<value>` and that value goes into the SOAP header together with the
-`userid`, the same `trans_id`, and an empty `verson` field (their spelling). Because the
-signature covers the transaction id and the phone number, both have to match what the SOAP
-body sends or the bank rejects the call.
+The signing input is `userId + transId + msisdn`. For operations without
+a phone number, it ends after the transaction ID. The [signer](src/key-signer.js)
+calls the vendor's `encrypt.jar` and reads the returned key. The SOAP header
+contains `userid`, `key`, `trans_id` and `verson` (the vendor spelling).
 
-That dependency on a JVM is the awkward part of this integration. It is the vendor's design,
-not a choice, so the code isolates it in `src/key-signer.js` and injects the runner, which is
-what lets the tests run without Java.
+A lookup or cancellation signs the requested transaction ID and sends that
+same ID in the header. [Operation tests](test/operations.test.js) check this
+invariant. Confirm the exact carrier contract against a test account before
+sending live traffic.
 
-## Layout
+The vendor tool accepts the key as a command-line argument. Use an isolated
+runtime with restricted process access. Failure messages omit command arguments
+and tool output.
 
-```
-src/config.js       env loading and validation, fails once with every missing key
-src/key-signer.js   runs the jar, parses the key, turns a failure into a readable error
-src/client.js       promise wrapper around the SOAP client, one WSDL load, timeouts
-src/operations.js   the eight operations: input rules plus SOAP payloads
-src/cli.js          command line entry
-src/index.js        createGateway(), the composition used by the CLI and by other code
-test/               config, key parsing/signing and every operation against a fake SOAP client
-smsjar/             the encrypt/decrypt tools provided by LTC
-```
+## Using the CLI
 
-`operations.js` knows the payload shapes; `client.js` knows how to talk SOAP; `config.js`
-knows nothing about either. Tests replace the client and the signer, so the suite runs in
-milliseconds and never touches the network.
+Use Node.js 22 or 24 and a JVM for the vendor signing tool. Copy
+`.env.example` to `.env` and configure `LTC_USER_ID`, `LTC_PRIVATE_KEY`,
+`LTC_SMS_HEADER` and `LTC_WSDL`. The WSDL is required. If you previously
+relied on the default, set the URL explicitly. Start with the carrier's
+test environment and verify the service address in the WSDL.
 
-## Setup
-
-Node 20.11 or newer, plus a JVM on the PATH for the signing jar.
-
-```bash
-npm install
-cp .env.example .env     # LTC_USER_ID, LTC_PRIVATE_KEY, LTC_SMS_HEADER
+```sh
 node src/cli.js help
+node src/cli.js balance --to 2000000000
+node src/cli.js transaction --id TEST1234
 ```
 
-The WSDL defaults to the production endpoint. Point `LTC_WSDL` at the test endpoint
-(`:5577`) while integrating.
-
-## Usage
-
-```bash
-node src/cli.js balance        --to 2057779422
-node src/cli.js sms            --to 2057779422 --message "Your order is ready"
-node src/cli.js topup          --to 2057779422 --amount 10000
-node src/cli.js payment        --to 2057779422 --amount 10000 --type BILL
-node src/cli.js package        --type pk_type --code pk_code
-node src/cli.js transaction    --id TEST1234
-node src/cli.js cancel         --id TEST1234 --type TOPUP
-```
-
-Each command prints `{ command, transId, result }`, where `result` is the SOAP response
-untouched. Anything unexpected goes to stderr with exit code 1.
-
-From another module:
+The CLI prints `{ command, transId, result }`. A failed command reports the
+error on stderr and exits with code 1.
 
 ```js
 import { loadConfig, createGateway } from './src/index.js';
 
-const ltc = createGateway(loadConfig());
-await ltc.sendSms({ msisdn: '2057779422', message: 'Hello' });
+const gateway = createGateway(loadConfig());
+const balance = await gateway.checkBalance({ msisdn: '2000000000' });
 ```
 
-## Tests
+## Operational limits
 
-```bash
-npm test
-```
-
-The suite covers the parts that break in production: signing input built from the same
-values that go into the body, the key parser surviving the jar's log noise, a failing jar
-becoming a readable error, validation of phone numbers, amounts and message length, the
-cancel and transaction lookup using the id the caller asked about, and transaction ids
-staying unique inside one process.
-
-## Notes and limits
-
-- `checkBalanceSimMaster` signs with a phone number but sends only the header. That is what
-  the vendor's sample does; the phone is passed explicitly instead of being hardcoded.
-- Transaction ids are `PREFIX` plus four digits, the format LTC's samples use. The factory
-  keeps a set per process to avoid repeats, but ids restart after a restart. If two instances
-  run side by side, give them different `LTC_TRANS_PREFIX`.
-- The SOAP client is created once and reused. There is no retry logic: a timeout is reported
-  to the caller, because blindly retrying a top-up is worse than failing.
-- The jars in `smsjar/` are the vendor's, unmodified.
+- The client shares one WSDL load across concurrent calls. A failed load
+  clears the cache so a later call can try again.
+- Every transaction ID uses a prefix and a four-digit suffix. Each factory
+  draws from 1,000 through 9,999 without replacement. The pool resets on
+  restart. Multiple workers need distinct prefixes or a shared ID allocator.
+- A timeout can occur after the carrier accepted a top-up. The client leaves
+  retries to the caller. Check the transaction before repeating a charge.
+- `checkBalanceSimMaster` signs with the phone number but sends only the header.
+- The two JARs in `smsjar/` are vendor tools. The tests substitute a signer.
